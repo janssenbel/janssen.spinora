@@ -151,6 +151,31 @@ export default function App() {
     }
   }, [winnerHistory]);
 
+  const enterPresentMode = useCallback(() => {
+    setPresentMode(true);
+    if (typeof document !== 'undefined' && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const exitPresentMode = useCallback(() => {
+    setPresentMode(false);
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  // Sync Present mode if user exits browser fullscreen via system shortcut
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setPresentMode(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
   // Global keyboard shortcuts (Space to spin, Escape to exit present mode)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -163,7 +188,7 @@ export default function App() {
           target.isContentEditable);
 
       if (e.key === 'Escape' && !activeWinner && presentMode) {
-        setPresentMode(false);
+        exitPresentMode();
         return;
       }
 
@@ -175,7 +200,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeWinner, isSpinning, presentMode]);
+  }, [activeWinner, exitPresentMode, isSpinning, presentMode]);
 
   const handleUpdateWheelSettings = useCallback((patch: Partial<WheelSettings>) => {
     setWheelSettings((prev) => ({ ...prev, ...patch }));
@@ -359,7 +384,7 @@ export default function App() {
   const handleSelectNavTab = (tab: SidebarTab) => {
     setActiveTab(tab);
     if (presentMode) {
-      setPresentMode(false);
+      exitPresentMode();
     }
   };
 
@@ -371,79 +396,100 @@ export default function App() {
         enabled={wheelSettings.showConfetti}
       />
 
-      {/* Strict 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-8 border-b border-[#E5E7EB] bg-white px-5 sm:px-8">
-        {/* Zone 1: Single-element Brand Wordmark */}
-        <a
-          href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            setPresentMode(false);
-            setActiveTab('entries');
-          }}
-          className="font-display text-xl font-bold tracking-tight text-[#111827] whitespace-nowrap shrink-0"
-        >
-          Spinora
-        </a>
+      {/* Strict 3-zone Top Bar Contract — hidden completely in Present mode */}
+      {!presentMode && (
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-8 border-b border-[#E5E7EB] bg-white px-5 sm:px-8">
+          {/* Zone 1: Single-element Brand Wordmark */}
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              exitPresentMode();
+              setActiveTab('entries');
+            }}
+            className="font-display text-xl font-bold tracking-tight text-[#111827] whitespace-nowrap shrink-0"
+          >
+            Spinora
+          </a>
 
-        {/* Zone 2: 4 clean single-line text nav links */}
-        <nav
-          aria-label="Workspace panels"
-          className="hidden items-center gap-7 md:flex"
-        >
-          {NAV_TABS.map((tab) => {
-            const isCurrent = !presentMode && activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleSelectNavTab(tab.id)}
-                className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:text-[#111827] ${
-                  isCurrent
-                    ? 'text-[#111827] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-[#111827]'
-                    : 'text-[#4B5563] hover:text-[#111827]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
+          {/* Zone 2: 4 clean single-line text nav links */}
+          <nav
+            aria-label="Workspace panels"
+            className="hidden items-center gap-7 md:flex"
+          >
+            {NAV_TABS.map((tab) => {
+              const isCurrent = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectNavTab(tab.id)}
+                  className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:text-[#111827] ${
+                    isCurrent
+                      ? 'text-[#111827] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-[#111827]'
+                      : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <button
-          type="button"
-          onClick={() => setPresentMode((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1F2937] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 whitespace-nowrap shrink-0"
-        >
-          {presentMode ? (
-            <>
-              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Exit Present
-            </>
-          ) : (
-            <>
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Present
-            </>
-          )}
-        </button>
-      </header>
+          {/* Zone 3: 1 primary action */}
+          <button
+            type="button"
+            onClick={enterPresentMode}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1F2937] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 whitespace-nowrap shrink-0"
+          >
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Present
+          </button>
+        </header>
+      )}
 
-      {/* Main Workspace Split */}
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
+      {/* Main Workspace Split (or Full-Screen Presentation Stage) */}
+      <main
+        className={
+          presentMode
+            ? 'fixed inset-0 z-30 flex h-screen w-screen flex-col overflow-hidden'
+            : 'mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row'
+        }
+      >
         {/* Dominant Wheel Stage */}
         <section
           aria-label="Spinner wheel stage"
-          className={`flex flex-1 flex-col items-center justify-between px-4 py-6 transition-colors duration-200 sm:px-8 lg:min-h-[calc(100vh-3.5rem)] lg:py-8 ${
+          className={`relative flex flex-1 flex-col items-center transition-colors duration-200 ${
+            presentMode
+              ? 'h-full w-full justify-center overflow-hidden px-4 py-5 sm:px-8 sm:py-6'
+              : 'justify-between px-4 py-6 sm:px-8 lg:min-h-[calc(100vh-3.5rem)] lg:py-8'
+          } ${
             isSlotMachine
-              ? 'bg-[radial-gradient(circle_at_50%_42%,#34141C_0%,#190B10_72%)] text-[#FEF9C3]'
+              ? 'bg-[radial-gradient(circle_at_50%_45%,#34141C_0%,#190B10_74%)] text-[#FEF9C3]'
+              : presentMode
+              ? 'bg-[#F5F6F8] text-[#111827]'
               : ''
           }`}
         >
+          {/* Floating Exit Present control in full-screen mode */}
+          {presentMode && (
+            <button
+              type="button"
+              onClick={exitPresentMode}
+              className={`absolute right-4 top-4 z-30 inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] whitespace-nowrap shrink-0 sm:right-6 sm:top-5 ${
+                isSlotMachine
+                  ? 'border-[#F59E0B]/35 bg-[#2A1218]/85 text-[#FEF9C3] hover:bg-[#3B1821]'
+                  : 'border-[#D1D5DB] bg-white/90 text-[#111827] hover:bg-white'
+              }`}
+            >
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Exit Present
+            </button>
+          )}
+
           {presentMode && wheelSettings.eventName.trim().length > 0 && (
             <h1
-              className={`mb-2 max-w-3xl text-center font-display text-2xl font-bold tracking-tight [text-wrap:balance] sm:text-3xl lg:text-4xl ${
+              className={`mb-2 shrink-0 max-w-4xl px-16 text-center font-display text-3xl font-bold tracking-tight [text-wrap:balance] sm:mb-3 sm:text-4xl lg:text-5xl ${
                 isSlotMachine ? 'text-[#FEF9C3]' : 'text-[#111827]'
               }`}
             >
@@ -451,12 +497,17 @@ export default function App() {
             </h1>
           )}
 
-          <div className="flex w-full flex-1 items-center justify-center">
+          <div
+            className={`flex w-full min-h-0 flex-1 items-center justify-center ${
+              presentMode ? 'h-full' : ''
+            }`}
+          >
             <WheelCanvas
               ref={wheelRef}
               entries={entries}
               maxVisibleNames={wheelSettings.maxVisibleNames}
               suspenseRollback={wheelSettings.suspenseRollback}
+              presentMode={presentMode}
               theme={theme}
               spinDurationSeconds={wheelSettings.spinDurationSeconds}
               idleSpin={wheelSettings.idleSpin}
@@ -469,12 +520,13 @@ export default function App() {
             />
           </div>
 
-          {/* Quiet unboxed metadata & quick audio mute strip below wheel */}
-          <div
-            className={`mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs ${
-              isSlotMachine ? 'text-[#FDE68A]/85' : 'text-[#4B5563]'
-            }`}
-          >
+          {/* Quiet unboxed metadata & quick audio mute strip below wheel — hidden in Present mode */}
+          {!presentMode && (
+            <div
+              className={`mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs ${
+                isSlotMachine ? 'text-[#FDE68A]/85' : 'text-[#4B5563]'
+              }`}
+            >
             <button
               type="button"
               onClick={() => handleSelectNavTab('entries')}
@@ -551,7 +603,8 @@ export default function App() {
                 </>
               )}
             </button>
-          </div>
+            </div>
+          )}
         </section>
 
         {/* Control Sidebar (hidden in Present mode) */}

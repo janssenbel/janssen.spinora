@@ -18,6 +18,7 @@ interface WheelCanvasProps {
   entries: string[];
   maxVisibleNames: number | null;
   suspenseRollback: boolean;
+  presentMode?: boolean;
   theme: WheelTheme;
   spinDurationSeconds: number;
   idleSpin: boolean;
@@ -78,6 +79,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       entries,
       maxVisibleNames,
       suspenseRollback,
+      presentMode = false,
       theme,
       spinDurationSeconds,
       idleSpin,
@@ -184,7 +186,8 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       const updateSize = () => {
         const rect = el.getBoundingClientRect();
         const maxDim = Math.min(rect.width, rect.height);
-        const clamped = Math.max(260, Math.min(640, Math.floor(maxDim)));
+        const cap = presentMode ? 1120 : 620;
+        const clamped = Math.max(260, Math.min(cap, Math.floor(maxDim)));
         setCanvasSize(clamped);
       };
 
@@ -192,7 +195,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       const observer = new ResizeObserver(updateSize);
       observer.observe(el);
       return () => observer.disconnect();
-    }, []);
+    }, [presentMode]);
 
     const getSliceIndexAtPointer = useCallback((rotation: number, count: number): number => {
       if (count <= 0) return -1;
@@ -362,7 +365,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
 
           // Compute base font size & high-density label stride for up to 400 slices
           const outerArcHeight = (wheelRadius * 2 * Math.PI) / count;
-          const maxFont = Math.max(11, Math.min(21, wheelRadius * 0.088));
+          const maxFont = Math.max(11, Math.min(34, wheelRadius * 0.088));
           const baseFont =
             count <= 8
               ? maxFont
@@ -921,45 +924,51 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     const hubButtonPx = Math.max(66, Math.round(canvasSize * 0.155));
 
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center">
-        {/* Quiet idle prompt above wheel — completely clear while spinning */}
-        <div className="mb-3 flex min-h-7 items-center justify-center text-center">
-          {!isSpinning &&
-            (entries.length > 0 ? (
-              <p
-                className={`text-xs font-medium ${
-                  isSlotMachine ? 'text-[#FDE68A]/85' : 'text-[#6B7280]'
-                }`}
-              >
-                Click the wheel or press{' '}
-                <kbd
-                  className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
-                    isSlotMachine
-                      ? 'border-[#F59E0B]/40 bg-[#2C181D] text-[#FEF08A]'
-                      : 'border-[#D1D5DB] bg-white text-[#374151]'
+      <div className="flex h-full w-full min-h-0 flex-col items-center justify-center">
+        {/* Quiet idle prompt above wheel — hidden while spinning and in Present mode */}
+        {!presentMode && (
+          <div className="mb-3 flex min-h-7 items-center justify-center text-center">
+            {!isSpinning &&
+              (entries.length > 0 ? (
+                <p
+                  className={`text-xs font-medium ${
+                    isSlotMachine ? 'text-[#FDE68A]/85' : 'text-[#6B7280]'
                   }`}
                 >
-                  Space
-                </kbd>{' '}
-                to spin
-              </p>
-            ) : (
-              <p
-                className={`text-xs font-medium ${
-                  isSlotMachine ? 'text-[#FDE68A]/85' : 'text-[#6B7280]'
-                }`}
-              >
-                {calledCount > 0
-                  ? 'Every name on this wheel has been called.'
-                  : 'Add at least one name in the panel to start spinning.'}
-              </p>
-            ))}
-        </div>
+                  Click the wheel or press{' '}
+                  <kbd
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+                      isSlotMachine
+                        ? 'border-[#F59E0B]/40 bg-[#2C181D] text-[#FEF08A]'
+                        : 'border-[#D1D5DB] bg-white text-[#374151]'
+                    }`}
+                  >
+                    Space
+                  </kbd>{' '}
+                  to spin
+                </p>
+              ) : (
+                <p
+                  className={`text-xs font-medium ${
+                    isSlotMachine ? 'text-[#FDE68A]/85' : 'text-[#6B7280]'
+                  }`}
+                >
+                  {calledCount > 0
+                    ? 'Every name on this wheel has been called.'
+                    : 'Add at least one name in the panel to start spinning.'}
+                </p>
+              ))}
+          </div>
+        )}
 
         {/* Wheel Stage Container */}
         <div
           ref={containerRef}
-          className="relative flex aspect-square w-full max-w-[580px] flex-1 items-center justify-center"
+          className={
+            presentMode
+              ? 'relative flex h-full w-full min-h-0 flex-1 items-center justify-center'
+              : 'relative flex aspect-square w-full max-w-[580px] flex-1 items-center justify-center'
+          }
         >
           <div
             className="relative flex items-center justify-center"
