@@ -19,6 +19,7 @@ interface WheelCanvasProps {
   maxVisibleNames: number | null;
   suspenseRollback: boolean;
   presentMode?: boolean;
+  pauseIdle?: boolean;
   theme: WheelTheme;
   spinDurationSeconds: number;
   idleSpin: boolean;
@@ -80,6 +81,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       maxVisibleNames,
       suspenseRollback,
       presentMode = false,
+      pauseIdle = false,
       theme,
       spinDurationSeconds,
       idleSpin,
@@ -102,7 +104,6 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     const flapperAngleRef = useRef<number>(0);
     const flapperVelRef = useRef<number>(0);
     const spinningRef = useRef<boolean>(false);
-    const hasSpunOnceRef = useRef<boolean>(false);
 
     // Visible slice slots (supports limiting visible count while keeping full-list fairness)
     const windowOffsetRef = useRef<number>(0);
@@ -117,6 +118,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     const entriesRef = useRef(entries);
     const maxVisibleRef = useRef(maxVisibleNames);
     const suspenseRollbackRef = useRef(suspenseRollback);
+    const pauseIdleRef = useRef(pauseIdle);
     const themeRef = useRef(theme);
     const soundRef = useRef(soundSettings);
     const idleSpinRef = useRef(idleSpin);
@@ -127,6 +129,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     entriesRef.current = entries;
     maxVisibleRef.current = maxVisibleNames;
     suspenseRollbackRef.current = suspenseRollback;
+    pauseIdleRef.current = pauseIdle;
     themeRef.current = theme;
     soundRef.current = soundSettings;
     idleSpinRef.current = idleSpin;
@@ -706,7 +709,6 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       }
 
       spinningRef.current = true;
-      hasSpunOnceRef.current = true;
       justCompletedSpinRef.current = false;
       spinStartTimeRef.current = performance.now();
       spinStartAngleRef.current = currentRot;
@@ -879,7 +881,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
           }
         } else if (
           idleSpinRef.current &&
-          !hasSpunOnceRef.current &&
+          !pauseIdleRef.current &&
           !prefersReduced &&
           count > 0
         ) {

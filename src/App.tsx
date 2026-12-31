@@ -508,6 +508,7 @@ export default function App() {
               maxVisibleNames={wheelSettings.maxVisibleNames}
               suspenseRollback={wheelSettings.suspenseRollback}
               presentMode={presentMode}
+              pauseIdle={activeWinner !== null}
               theme={theme}
               spinDurationSeconds={wheelSettings.spinDurationSeconds}
               idleSpin={wheelSettings.idleSpin}

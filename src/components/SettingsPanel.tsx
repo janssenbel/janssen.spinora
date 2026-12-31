@@ -399,7 +399,7 @@ export function SettingsPanel({
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-medium text-[#111827]">Idle wheel drift</p>
-            <p className="text-xs text-[#6B7280]">Slowly rotate wheel before the first spin.</p>
+            <p className="text-xs text-[#6B7280]">Slowly rotate the wheel whenever it is idle.</p>
           </div>
           <button
             type="button"
