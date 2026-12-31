@@ -1,0 +1,6 @@
+{
+  "name": "Spinora — Random Name Picker Wheel",
+  "description": "An interactive random winner spinner wheel with configurable spin duration, repeat-winner controls, and built-in plus custom sound effects.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
