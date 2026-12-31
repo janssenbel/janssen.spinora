@@ -270,12 +270,19 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
               ctx.fill();
             }
 
-            // Crisp slice separator hairline
-            ctx.strokeStyle = isSlotMachine
-              ? 'rgba(250, 204, 21, 0.65)'
-              : 'rgba(255, 255, 255, 0.28)';
-            ctx.lineWidth = count > 28 ? 0.85 : isSlotMachine ? 1.8 : 1.5;
-            ctx.stroke();
+            // Crisp slice separator hairline (scales cleanly up to 400 slices)
+            if (count <= 160) {
+              ctx.strokeStyle = isSlotMachine
+                ? count > 60
+                  ? 'rgba(250, 204, 21, 0.35)'
+                  : 'rgba(250, 204, 21, 0.65)'
+                : count > 60
+                ? 'rgba(255, 255, 255, 0.18)'
+                : 'rgba(255, 255, 255, 0.28)';
+              ctx.lineWidth =
+                count > 80 ? 0.4 : count > 28 ? 0.85 : isSlotMachine ? 1.8 : 1.5;
+              ctx.stroke();
+            }
             ctx.restore();
           }
 
@@ -298,7 +305,8 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
           ctx.fill();
           ctx.restore();
 
-          // Compute base font size
+          // Compute base font size & high-density label stride for up to 400 slices
+          const outerArcHeight = (wheelRadius * 2 * Math.PI) / count;
           const maxFont = Math.max(11, Math.min(21, wheelRadius * 0.088));
           const baseFont =
             count <= 8
@@ -307,7 +315,11 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
               ? Math.max(11, maxFont * 0.82)
               : count <= 30
               ? Math.max(9.5, maxFont * 0.66)
-              : Math.max(8, (wheelRadius * 2 * Math.PI) / count / 2.2);
+              : Math.max(6, Math.min(9.5, outerArcHeight * 0.72));
+
+          // Avoid unreadable overlap when 100–400 slices pack tightly around the rim,
+          // while always rendering the pointed slice magnified at full readability
+          const labelStep = outerArcHeight < 7.5 ? Math.ceil(7.5 / outerArcHeight) : 1;
 
           const innerHubPad = Math.max(46, wheelRadius * 0.24);
           const outerTextPad = Math.max(16, wheelRadius * 0.082);
@@ -329,7 +341,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
 
             const fontSize = Math.min(
               wheelRadius * 0.145,
-              Math.max(isPointed ? 16 : 8, baseFont * scale)
+              Math.max(isPointed ? 17 : 6, baseFont * scale)
             );
 
             ctx.save();
@@ -362,13 +374,13 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
             const textX = wheelRadius - (isPointed ? outerTextPad * 0.85 : outerTextPad);
 
             if (isPointed) {
-              // Crisp high-contrast outline halo so magnified name pops cleanly even over narrow slices
+              // Crisp high-contrast outline halo so magnified name pops cleanly even over 400 narrow slices
               ctx.lineJoin = 'round';
               ctx.lineWidth = Math.max(3.5, fontSize * 0.19);
               ctx.strokeStyle =
                 textColor === '#FFFFFF'
-                  ? 'rgba(15, 23, 42, 0.78)'
-                  : 'rgba(255, 255, 255, 0.92)';
+                  ? 'rgba(15, 23, 42, 0.82)'
+                  : 'rgba(255, 255, 255, 0.94)';
               ctx.strokeText(label, textX, 0);
 
               ctx.shadowColor =
@@ -390,8 +402,8 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
             ctx.restore();
           };
 
-          // Pass 2: Draw all non-pointed slice labels
-          for (let i = 0; i < count; i++) {
+          // Pass 2: Draw non-pointed slice labels (with stride thinning at ultra-high counts)
+          for (let i = 0; i < count; i += labelStep) {
             if (i !== pointedIdx) {
               drawSliceLabel(i, false);
             }
@@ -403,6 +415,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
           }
 
           // 4. Rim pegs / Slot machine chase bulbs
+          const pegStep = count > 80 ? Math.ceil(count / 72) : 1;
           if (isSlotMachine) {
             const bulbCount = 24;
             const bulbOrbit = wheelRadius + rimThickness * 0.52;
@@ -444,7 +457,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
             const pinRadius = count > 36 ? 1.8 : 2.6;
             const pinOrbit = wheelRadius + 2.5;
             ctx.save();
-            for (let i = 0; i < count; i++) {
+            for (let i = 0; i < count; i += pegStep) {
               const angle = rotation + i * sliceAngle;
               const px = cx + Math.cos(angle) * pinOrbit;
               const py = cy + Math.sin(angle) * pinOrbit;
@@ -461,7 +474,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
             const pegRadius = count > 36 ? 2 : count > 18 ? 2.8 : 3.6;
             const pegOrbit = wheelRadius + rimThickness * 0.48;
             ctx.save();
-            for (let i = 0; i < count; i++) {
+            for (let i = 0; i < count; i += pegStep) {
               const angle = rotation + i * sliceAngle;
               const px = cx + Math.cos(angle) * pegOrbit;
               const py = cy + Math.sin(angle) * pegOrbit;

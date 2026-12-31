@@ -11,7 +11,7 @@ interface SettingsPanelProps {
 }
 
 const DURATION_PRESETS = [3, 5, 8, 12, 20, 30];
-const VISIBLE_COUNT_PRESETS = [6, 8, 12, 20, 30, 50];
+const VISIBLE_COUNT_PRESETS = [8, 16, 30, 50, 100, 200, 400];
 
 export function SettingsPanel({
   settings,
@@ -30,7 +30,7 @@ export function SettingsPanel({
   const handleMaxVisibleInput = (raw: string) => {
     const parsed = parseInt(raw, 10);
     if (Number.isNaN(parsed)) return;
-    onUpdate({ maxVisibleNames: Math.max(2, Math.min(100, parsed)) });
+    onUpdate({ maxVisibleNames: Math.max(2, Math.min(400, parsed)) });
   };
 
   const isLimited = settings.maxVisibleNames !== null;
@@ -191,7 +191,7 @@ export function SettingsPanel({
               onUpdate({
                 maxVisibleNames:
                   settings.maxVisibleNames ??
-                  Math.max(2, Math.min(12, entriesCount > 2 ? entriesCount : 12)),
+                  Math.max(2, Math.min(400, entriesCount > 2 ? entriesCount : 12)),
               })
             }
             className={`rounded-md px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap ${
@@ -208,13 +208,13 @@ export function SettingsPanel({
           <div className="flex flex-col gap-2.5 pt-0.5">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor="max-visible-range" className="text-xs font-medium text-[#4B5563]">
-                Max visible slices
+                Max visible slices (up to 400)
               </label>
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
                   min={2}
-                  max={100}
+                  max={400}
                   step={1}
                   aria-label="Maximum names shown on the wheel"
                   disabled={isSpinning}
@@ -230,13 +230,19 @@ export function SettingsPanel({
               id="max-visible-range"
               type="range"
               min={2}
-              max={100}
+              max={400}
               step={1}
               disabled={isSpinning}
               value={activeLimit}
               onChange={(e) => onUpdate({ maxVisibleNames: Number(e.target.value) })}
               className="studio-slider w-full"
             />
+
+            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[#9CA3AF]">
+              <span>2 min</span>
+              <span>200</span>
+              <span>400 max</span>
+            </div>
 
             <div className="flex flex-wrap gap-1.5">
               {VISIBLE_COUNT_PRESETS.map((count) => {
