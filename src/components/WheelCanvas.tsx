@@ -17,6 +17,7 @@ export interface WheelCanvasHandle {
 interface WheelCanvasProps {
   entries: string[];
   maxVisibleNames: number | null;
+  suspenseRollback: boolean;
   theme: WheelTheme;
   spinDurationSeconds: number;
   idleSpin: boolean;
@@ -33,10 +34,24 @@ interface WheelSlot {
   entryIndex: number;
 }
 
-function buildIdleSlots(entries: string[], maxVisible: number | null): WheelSlot[] {
-  const limit =
-    maxVisible !== null && entries.length > maxVisible ? Math.max(2, maxVisible) : entries.length;
-  return entries.slice(0, limit).map((name, entryIndex) => ({ name, entryIndex }));
+function buildWindowSlots(
+  entries: string[],
+  maxVisible: number | null,
+  startOffset = 0
+): WheelSlot[] {
+  const total = entries.length;
+  if (total === 0) return [];
+  const limit = maxVisible !== null && total > maxVisible ? Math.max(2, maxVisible) : total;
+  if (limit >= total) {
+    return entries.map((name, entryIndex) => ({ name, entryIndex }));
+  }
+  const normalizedStart = ((startOffset % total) + total) % total;
+  const slots: WheelSlot[] = [];
+  for (let i = 0; i < limit; i++) {
+    const entryIndex = (normalizedStart + i) % total;
+    slots.push({ name: entries[entryIndex], entryIndex });
+  }
+  return slots;
 }
 
 function getCryptoUnitRandom(): number {
@@ -52,11 +67,17 @@ function easeOutSpin(t: number): number {
   return 1 - Math.pow(1 - t, 3.85);
 }
 
+function smootherstep(v: number): number {
+  const x = Math.max(0, Math.min(1, v));
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
 export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
   function WheelCanvas(
     {
       entries,
       maxVisibleNames,
+      suspenseRollback,
       theme,
       spinDurationSeconds,
       idleSpin,
@@ -82,14 +103,18 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     const hasSpunOnceRef = useRef<boolean>(false);
 
     // Visible slice slots (supports limiting visible count while keeping full-list fairness)
-    const displaySlotsRef = useRef<WheelSlot[]>(buildIdleSlots(entries, maxVisibleNames));
+    const windowOffsetRef = useRef<number>(0);
+    const displaySlotsRef = useRef<WheelSlot[]>(buildWindowSlots(entries, maxVisibleNames, 0));
     const finalLockedSlotsRef = useRef<WheelSlot[] | null>(null);
     const isWindowedSpinRef = useRef<boolean>(false);
     const streamCursorRef = useRef<number>(0);
+    const lastBackStepRef = useRef<number>(0);
+    const justCompletedSpinRef = useRef<boolean>(false);
 
     // Latest prop refs for RAF closure
     const entriesRef = useRef(entries);
     const maxVisibleRef = useRef(maxVisibleNames);
+    const suspenseRollbackRef = useRef(suspenseRollback);
     const themeRef = useRef(theme);
     const soundRef = useRef(soundSettings);
     const idleSpinRef = useRef(idleSpin);
@@ -99,6 +124,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
 
     entriesRef.current = entries;
     maxVisibleRef.current = maxVisibleNames;
+    suspenseRollbackRef.current = suspenseRollback;
     themeRef.current = theme;
     soundRef.current = soundSettings;
     idleSpinRef.current = idleSpin;
@@ -109,9 +135,34 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     // Keep visible slices synced whenever entries or visible limit changes while idle
     useEffect(() => {
       if (!spinningRef.current) {
-        displaySlotsRef.current = buildIdleSlots(entries, maxVisibleNames);
+        const total = entries.length;
+        const limit =
+          maxVisibleNames !== null && total > maxVisibleNames
+            ? Math.max(2, maxVisibleNames)
+            : total;
+        if (justCompletedSpinRef.current) {
+          justCompletedSpinRef.current = false;
+          if (total > limit && limit > 0) {
+            windowOffsetRef.current = (windowOffsetRef.current + limit) % total;
+          }
+        } else if (total > 0) {
+          windowOffsetRef.current = ((windowOffsetRef.current % total) + total) % total;
+        } else {
+          windowOffsetRef.current = 0;
+        }
+
+        displaySlotsRef.current = buildWindowSlots(
+          entries,
+          maxVisibleNames,
+          windowOffsetRef.current
+        );
         finalLockedSlotsRef.current = null;
         isWindowedSpinRef.current = false;
+        streamCursorRef.current = total > 0 ? (windowOffsetRef.current + limit) % total : 0;
+        if (displaySlotsRef.current.length > 0) {
+          const sliceAngle = (Math.PI * 2) / displaySlotsRef.current.length;
+          lastBackStepRef.current = Math.floor((rotationRef.current - Math.PI) / sliceAngle);
+        }
       }
     }, [entries, maxVisibleNames]);
 
@@ -119,6 +170,10 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
     const spinStartTimeRef = useRef<number>(0);
     const spinStartAngleRef = useRef<number>(0);
     const spinTargetAngleRef = useRef<number>(0);
+    const spinOvershootRadRef = useRef<number>(0);
+    const spinPeakFractionRef = useRef<number>(0.78);
+    const spinBackSwingRatioRef = useRef<number>(0.44);
+    const spinFwdSwingRatioRef = useRef<number>(0.16);
     const spinDurationMsRef = useRef<number>(8000);
     const lastBoundaryIndexRef = useRef<number>(0);
 
@@ -565,20 +620,22 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       let targetSlotIdx = trueWinnerEntryIdx;
 
       if (totalCount > visibleCount) {
+        // Advance the displayed name window every turn so consecutive spins show fresh sets
+        windowOffsetRef.current = (windowOffsetRef.current + visibleCount) % totalCount;
+
         // Choose which visible slice slot will land under the 3 o'clock pointer
         targetSlotIdx = Math.floor(getCryptoUnitRandom() * visibleCount);
 
-        // Build final locked wheel slices: exact true winner at targetSlotIdx,
-        // plus (visibleCount - 1) distinct random neighbors from the remaining active pool
-        const otherIndices: number[] = [];
-        for (let i = 0; i < totalCount; i++) {
-          if (i !== trueWinnerEntryIdx) otherIndices.push(i);
-        }
-        // Partial Fisher-Yates shuffle using crypto RNG
-        const neededNeighbors = visibleCount - 1;
-        for (let i = 0; i < neededNeighbors; i++) {
-          const j = i + Math.floor(getCryptoUnitRandom() * (otherIndices.length - i));
-          [otherIndices[i], otherIndices[j]] = [otherIndices[j], otherIndices[i]];
+        // Build final locked wheel slices from the new turn's window, placing the
+        // cryptographically fair true winner at targetSlotIdx with no duplicate entries
+        const windowNeighbors: number[] = [];
+        const used = new Set<number>([trueWinnerEntryIdx]);
+        for (let step = 0; step < totalCount && windowNeighbors.length < visibleCount - 1; step++) {
+          const idx = (windowOffsetRef.current + step) % totalCount;
+          if (!used.has(idx)) {
+            used.add(idx);
+            windowNeighbors.push(idx);
+          }
         }
 
         const lockedSlots: WheelSlot[] = [];
@@ -590,21 +647,21 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
               entryIndex: trueWinnerEntryIdx,
             });
           } else {
-            const idx = otherIndices[neighborCursor++];
+            const idx = windowNeighbors[neighborCursor++];
             lockedSlots.push({ name: list[idx], entryIndex: idx });
           }
         }
 
         if (displaySlotsRef.current.length !== visibleCount) {
-          displaySlotsRef.current = buildIdleSlots(list, visibleCount);
+          displaySlotsRef.current = buildWindowSlots(list, visibleCount, windowOffsetRef.current);
         } else {
-          // Clone so mutating during streaming is safe
+          // Clone so mutating during per-turn back-edge streaming is safe
           displaySlotsRef.current = displaySlotsRef.current.map((s) => ({ ...s }));
         }
 
         finalLockedSlotsRef.current = lockedSlots;
         isWindowedSpinRef.current = true;
-        streamCursorRef.current = visibleCount % totalCount;
+        streamCursorRef.current = (windowOffsetRef.current + visibleCount) % totalCount;
       } else {
         displaySlotsRef.current = list.map((name, entryIndex) => ({ name, entryIndex }));
         finalLockedSlotsRef.current = null;
@@ -623,13 +680,37 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
       const fullTurns = Math.max(3, Math.round(durationSec * 1.15) + 2);
       const totalDelta = fullTurns * twoPi + deltaMod;
 
+      // Compute realistic damped back-and-forth overshoot physics for suspenseful finish
+      if (suspenseRollbackRef.current && visibleCount > 1) {
+        const slicesToOvershoot =
+          visibleCount <= 24
+            ? 0.6 + getCryptoUnitRandom() * 0.72 // 0.60 to 1.32 slices
+            : 1.6 + getCryptoUnitRandom() * 2.2; // 1.6 to 3.8 narrow slices
+        const rawOvershoot = slicesToOvershoot * sliceAngle;
+        const maxOvershoot = visibleCount <= 24 ? 0.56 : 0.3;
+        spinOvershootRadRef.current = Math.max(0.075, Math.min(maxOvershoot, rawOvershoot));
+
+        // Organic damping ratios for back-and-forth swings (+A -> -backRatio*A -> +fwdRatio*A -> 0)
+        spinBackSwingRatioRef.current = 0.38 + getCryptoUnitRandom() * 0.14;
+        spinFwdSwingRatioRef.current = 0.13 + getCryptoUnitRandom() * 0.09;
+
+        // Give the back-and-forth pendulum settle realistic timing across short & long spins
+        const rollbackSec = Math.min(2.8, Math.max(0.42, durationSec * 0.25));
+        spinPeakFractionRef.current = Math.max(0.62, Math.min(0.88, 1 - rollbackSec / durationSec));
+      } else {
+        spinOvershootRadRef.current = 0;
+        spinPeakFractionRef.current = 1;
+      }
+
       spinningRef.current = true;
       hasSpunOnceRef.current = true;
+      justCompletedSpinRef.current = false;
       spinStartTimeRef.current = performance.now();
       spinStartAngleRef.current = currentRot;
       spinTargetAngleRef.current = currentRot + totalDelta;
       spinDurationMsRef.current = durationMs;
       lastBoundaryIndexRef.current = Math.floor(currentRot / sliceAngle);
+      lastBackStepRef.current = Math.floor((currentRot - Math.PI) / sliceAngle);
 
       onSpinStartRef.current();
     }, []);
@@ -674,48 +755,97 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
           const elapsed = now - spinStartTimeRef.current;
           const durationMs = spinDurationMsRef.current;
           const t = Math.min(1, elapsed / durationMs);
-          const eased = easeOutSpin(t);
 
           const prevRot = rotationRef.current;
-          const nextRot =
-            spinStartAngleRef.current +
-            (spinTargetAngleRef.current - spinStartAngleRef.current) * eased;
+          const overshoot = spinOvershootRadRef.current;
+          const peakT = spinPeakFractionRef.current;
+          let nextRot: number;
+
+          if (overshoot > 0 && peakT < 1) {
+            const target = spinTargetAngleRef.current;
+            const peakAngle = target + overshoot;
+            if (t <= peakT) {
+              const u = t / peakT;
+              const easedForward = 1 - Math.pow(1 - u, 3.6);
+              nextRot =
+                spinStartAngleRef.current +
+                (peakAngle - spinStartAngleRef.current) * easedForward;
+            } else {
+              // 3-swing damped back-and-forth rock: +A -> -back -> +fwd -> 0 (exact target)
+              const v = (t - peakT) / (1 - peakT);
+              const backOffset = -overshoot * spinBackSwingRatioRef.current;
+              const fwdOffset = overshoot * spinFwdSwingRatioRef.current;
+
+              let offset: number;
+              if (v < 0.46) {
+                // Swing 1: roll backward past target
+                const p = smootherstep(v / 0.46);
+                offset = overshoot + (backOffset - overshoot) * p;
+              } else if (v < 0.78) {
+                // Swing 2: tease forward again
+                const p = smootherstep((v - 0.46) / 0.32);
+                offset = backOffset + (fwdOffset - backOffset) * p;
+              } else {
+                // Swing 3: gently rock back and settle dead-center on target
+                const p = smootherstep((v - 0.78) / 0.22);
+                offset = fwdOffset * (1 - p);
+              }
+              nextRot = target + offset;
+            }
+          } else {
+            const eased = easeOutSpin(t);
+            nextRot =
+              spinStartAngleRef.current +
+              (spinTargetAngleRef.current - spinStartAngleRef.current) * eased;
+          }
           rotationRef.current = nextRot;
 
-          const angularVel = dt > 0 ? Math.abs(nextRot - prevRot) / dt : 0;
+          const deltaRot = nextRot - prevRot;
+          const angularVel = dt > 0 ? Math.abs(deltaRot) / dt : 0;
           const speedFactor = Math.min(1, angularVel / 18);
 
           const sliceAngle = (Math.PI * 2) / count;
           const boundaryIdx = Math.floor(nextRot / sliceAngle);
           if (boundaryIdx !== lastBoundaryIndexRef.current) {
+            const isReverse = deltaRot < 0;
             lastBoundaryIndexRef.current = boundaryIdx;
-            soundEngine.playTick(soundRef.current, speedFactor);
-            flapperVelRef.current = -Math.min(15, 6 + speedFactor * 9);
-            flapperAngleRef.current = Math.max(-0.46, flapperAngleRef.current - 0.22);
-
-            // Seamlessly cycle hidden names through the far back edge (9 o'clock) when windowed
-            if (isWindowedSpinRef.current && finalLockedSlotsRef.current && list.length > count) {
-              const remainingAngle = spinTargetAngleRef.current - nextRot;
-              const twoPi = Math.PI * 2;
-              const pointedIdx = getSliceIndexAtPointer(nextRot, count);
-              const backIdx = (pointedIdx + Math.floor(count / 2)) % count;
-
-              if (remainingAngle > twoPi * 2.4) {
-                const cursor = streamCursorRef.current % list.length;
-                slots[backIdx] = { name: list[cursor], entryIndex: cursor };
-                streamCursorRef.current = (cursor + 1) % list.length;
-              } else if (remainingAngle > twoPi * 1.15) {
-                // Transition each slice cleanly into its final locked slot at the 9 o'clock back edge
-                slots[backIdx] = finalLockedSlotsRef.current[backIdx];
-              }
+            soundEngine.playTick(soundRef.current, isReverse ? 0.18 : speedFactor);
+            if (isReverse) {
+              // Reverse peg hit pushes flapper upward gently before springing back
+              flapperVelRef.current = Math.min(9, 4.5 + speedFactor * 6);
+              flapperAngleRef.current = Math.min(0.36, flapperAngleRef.current + 0.18);
+            } else {
+              flapperVelRef.current = -Math.min(15, 6 + speedFactor * 9);
+              flapperAngleRef.current = Math.max(-0.46, flapperAngleRef.current - 0.22);
             }
           }
 
-          // Guarantee full lock once within final 1.15 turns (dramatic slow-down phase)
+          // Replace EVERY slice that passed the 9 o'clock back edge so every full 360° turn
+          // completely refreshes all displayed names from the full list (never skipping slices)
+          if (isWindowedSpinRef.current && finalLockedSlotsRef.current && list.length > count) {
+            const currBackStep = Math.floor((nextRot - Math.PI) / sliceAngle);
+            if (currBackStep > lastBackStepRef.current) {
+              const twoPi = Math.PI * 2;
+              const remainingAngle = spinTargetAngleRef.current - nextRot;
+              for (let step = lastBackStepRef.current + 1; step <= currBackStep; step++) {
+                const slotIdx = (((-step - 1) % count) + count) % count;
+                if (remainingAngle > twoPi * 2.3) {
+                  const cursor = streamCursorRef.current % list.length;
+                  slots[slotIdx] = { name: list[cursor], entryIndex: cursor };
+                  streamCursorRef.current = (cursor + 1) % list.length;
+                } else if (remainingAngle > twoPi * 1.1) {
+                  slots[slotIdx] = finalLockedSlotsRef.current[slotIdx];
+                }
+              }
+              lastBackStepRef.current = currBackStep;
+            }
+          }
+
+          // Guarantee full lock once within final 1.1 turns (dramatic slow-down phase)
           if (
             isWindowedSpinRef.current &&
             finalLockedSlotsRef.current &&
-            spinTargetAngleRef.current - nextRot <= Math.PI * 2 * 1.15
+            spinTargetAngleRef.current - nextRot <= Math.PI * 2 * 1.1
           ) {
             displaySlotsRef.current = finalLockedSlotsRef.current;
             isWindowedSpinRef.current = false;
@@ -723,6 +853,7 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
 
           if (t >= 1) {
             spinningRef.current = false;
+            justCompletedSpinRef.current = true;
             rotationRef.current = spinTargetAngleRef.current;
             if (finalLockedSlotsRef.current) {
               displaySlotsRef.current = finalLockedSlotsRef.current;
@@ -750,6 +881,20 @@ export const WheelCanvas = forwardRef<WheelCanvasHandle, WheelCanvasProps>(
           count > 0
         ) {
           rotationRef.current += dt * 0.14;
+          // Also seamlessly cycle unseen names across the 9 o'clock edge during idle turns
+          if (list.length > count) {
+            const sliceAngle = (Math.PI * 2) / count;
+            const currBackStep = Math.floor((rotationRef.current - Math.PI) / sliceAngle);
+            if (currBackStep > lastBackStepRef.current) {
+              for (let step = lastBackStepRef.current + 1; step <= currBackStep; step++) {
+                const slotIdx = (((-step - 1) % count) + count) % count;
+                const cursor = streamCursorRef.current % list.length;
+                slots[slotIdx] = { name: list[cursor], entryIndex: cursor };
+                streamCursorRef.current = (cursor + 1) % list.length;
+              }
+              lastBackStepRef.current = currBackStep;
+            }
+          }
         }
 
         // Flapper spring-damper physics

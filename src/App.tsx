@@ -441,11 +441,22 @@ export default function App() {
               : ''
           }`}
         >
+          {presentMode && wheelSettings.eventName.trim().length > 0 && (
+            <h1
+              className={`mb-2 max-w-3xl text-center font-display text-2xl font-bold tracking-tight [text-wrap:balance] sm:text-3xl lg:text-4xl ${
+                isSlotMachine ? 'text-[#FEF9C3]' : 'text-[#111827]'
+              }`}
+            >
+              {wheelSettings.eventName.trim()}
+            </h1>
+          )}
+
           <div className="flex w-full flex-1 items-center justify-center">
             <WheelCanvas
               ref={wheelRef}
               entries={entries}
               maxVisibleNames={wheelSettings.maxVisibleNames}
+              suspenseRollback={wheelSettings.suspenseRollback}
               theme={theme}
               spinDurationSeconds={wheelSettings.spinDurationSeconds}
               idleSpin={wheelSettings.idleSpin}

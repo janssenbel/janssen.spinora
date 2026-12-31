@@ -169,9 +169,11 @@ export const SAMPLE_LISTS: { id: string; label: string; names: string[] }[] = [
 export const DEFAULT_ENTRIES: string[] = SAMPLE_LISTS[0].names;
 
 export const DEFAULT_WHEEL_SETTINGS: WheelSettings = {
+  eventName: '',
   allowRepeatWinners: false,
   spinDurationSeconds: 8,
   maxVisibleNames: null,
+  suspenseRollback: true,
   themeId: 'studio',
   showConfetti: true,
   idleSpin: true,

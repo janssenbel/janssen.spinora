@@ -41,9 +41,28 @@ export function SettingsPanel({
       <div>
         <h2 className="font-display text-lg font-bold text-[#111827]">Wheel Settings</h2>
         <p className="mt-1 text-xs text-[#6B7280]">
-          Configure repeat rules, spin animation duration, visible slices, and wheel styling.
+          Configure event title, repeat rules, spin animation, visible slices, and wheel styling.
         </p>
       </div>
+
+      {/* Event Name (shown above wheel in Present mode) */}
+      <section className="flex flex-col gap-2 border-t border-[#E5E7EB] pt-5">
+        <label htmlFor="event-name-input" className="text-sm font-semibold text-[#111827]">
+          Event Name
+        </label>
+        <input
+          id="event-name-input"
+          type="text"
+          maxLength={80}
+          placeholder="e.g. Q4 Team Raffle"
+          value={settings.eventName}
+          onChange={(e) => onUpdate({ eventName: e.target.value })}
+          className="w-full rounded-lg border border-[#D1D5DB] bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#111827] focus:outline-none focus:ring-2 focus:ring-[#111827]/10"
+        />
+        <p className="text-xs text-[#6B7280]">
+          Displayed above the wheel when in Present mode.
+        </p>
+      </section>
 
       {/* Repeat Winner Behavior */}
       <section className="flex flex-col gap-2.5 border-t border-[#E5E7EB] pt-5">
@@ -267,7 +286,7 @@ export function SettingsPanel({
 
             <p className="text-xs leading-5 text-[#6B7280]">
               {entriesCount > activeLimit
-                ? `Displays ${activeLimit} slices at a time while spinning through all ${entriesCount} names with equal odds.`
+                ? `Displays ${activeLimit} slices at a time and rotates to fresh names from all ${entriesCount} entries every turn with equal odds.`
                 : `Your list currently has ${entriesCount} ${
                     entriesCount === 1 ? 'name' : 'names'
                   }, so all of them are displayed.`}
@@ -328,8 +347,33 @@ export function SettingsPanel({
         )}
       </section>
 
-      {/* Visual toggles */}
+      {/* Visual & animation toggles */}
       <section className="flex flex-col gap-3 border-t border-[#E5E7EB] pt-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-[#111827]">Suspense back-and-forth</p>
+            <p className="text-xs text-[#6B7280]">
+              Overshoot and rock back and forth gently before settling on the winner.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.suspenseRollback}
+            disabled={isSpinning}
+            onClick={() => onUpdate({ suspenseRollback: !settings.suspenseRollback })}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 disabled:opacity-50 ${
+              settings.suspenseRollback ? 'bg-[#111827]' : 'bg-[#D1D5DB]'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                settings.suspenseRollback ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-medium text-[#111827]">Confetti celebration</p>

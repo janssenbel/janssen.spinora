@@ -64,9 +64,11 @@ export interface WheelTheme {
 }
 
 export interface WheelSettings {
+  eventName: string;
   allowRepeatWinners: boolean;
   spinDurationSeconds: number; // 1 to 60
   maxVisibleNames: number | null; // null = show all names on wheel
+  suspenseRollback: boolean;
   themeId: WheelThemeId;
   showConfetti: boolean;
   idleSpin: boolean;
